@@ -1,0 +1,409 @@
+{
+  "info": {
+    "_postman_id": "8b5eaa90-61cc-4f80-b1ab-3d34f9812a67",
+    "name": "SecureBranch-Guard - Biometric + Agent POC",
+    "description": "Run Python health, register a face, demonstrate success/failure, repeated failures, duress, agent investigation and incident idempotency. Start Python on 8001 and Spring Boot on 8080 first. For form-data image fields, select files manually in Postman.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "demoCustomerId",
+      "value": "CUST-POSTMAN-1001"
+    },
+    {
+      "key": "demoBranchId",
+      "value": "BR-001"
+    },
+    {
+      "key": "lastEventId",
+      "value": ""
+    },
+    {
+      "key": "lastSuccessEventId",
+      "value": ""
+    },
+    {
+      "key": "lastFailedEventId",
+      "value": ""
+    },
+    {
+      "key": "lastDuressEventId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Python biometric service health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:8001/health",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "8001",
+          "path": [
+            "health"
+          ]
+        },
+        "description": "Optional direct health check for Python DeepFace."
+      }
+    },
+    {
+      "name": "01 - Register Person A reference face",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/authentication/register"
+        },
+        "description": "Select Person A image in the image file field. Registers/replaces the local reference for this demo customer.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "customerId",
+              "type": "text",
+              "value": "{{demoCustomerId}}"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "02 - Verify Person A (SUCCESS)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/authentication/verify"
+        },
+        "description": "Choose the same Person A image used for registration. Expected SUCCESS.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "customerId",
+              "type": "text",
+              "value": "{{demoCustomerId}}"
+            },
+            {
+              "key": "branchId",
+              "type": "text",
+              "value": "{{demoBranchId}}"
+            },
+            {
+              "key": "duressDetected",
+              "type": "text",
+              "value": "false"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.collectionVariables.set('lastEventId', r.eventId || '');",
+              "if (r.authenticationDecision === 'SUCCESS') pm.collectionVariables.set('lastSuccessEventId', r.eventId);",
+              "pm.test('Face match succeeded', () => pm.expect(r.authenticationDecision).to.eql('SUCCESS'));",
+              "pm.test('Authentication granted', () => pm.expect(r.authenticationGranted).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Verify Person B (FAILURE)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/authentication/verify"
+        },
+        "description": "Choose Person B image (a different consenting test subject). Expected FAILED.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "customerId",
+              "type": "text",
+              "value": "{{demoCustomerId}}"
+            },
+            {
+              "key": "branchId",
+              "type": "text",
+              "value": "{{demoBranchId}}"
+            },
+            {
+              "key": "duressDetected",
+              "type": "text",
+              "value": "false"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.collectionVariables.set('lastEventId', r.eventId || '');",
+              "if (r.authenticationDecision === 'FAILED') pm.collectionVariables.set('lastFailedEventId', r.eventId);",
+              "pm.test('Face mismatch rejected', () => pm.expect(r.authenticationDecision).to.eql('FAILED'));",
+              "pm.test('Authentication not granted', () => pm.expect(r.authenticationGranted).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Get latest failed event",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/events/{{lastFailedEventId}}"
+        },
+        "description": "Confirms Spring Boot persisted the biometric decision in PostgreSQL."
+      }
+    },
+    {
+      "name": "05 - Investigate latest failed event",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/agent/investigate/{{lastFailedEventId}}"
+        },
+        "description": "LLM investigates event metadata using history/policy tools. Incident creation depends on deterministic branch policy eligibility. Requires Groq API key."
+      }
+    },
+    {
+      "name": "06 - Verify Person B (FAILURE attempt 2)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/authentication/verify"
+        },
+        "description": "Choose Person B again. Repeat with same customer and branch.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "customerId",
+              "type": "text",
+              "value": "{{demoCustomerId}}"
+            },
+            {
+              "key": "branchId",
+              "type": "text",
+              "value": "{{demoBranchId}}"
+            },
+            {
+              "key": "duressDetected",
+              "type": "text",
+              "value": "false"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.collectionVariables.set('lastEventId', r.eventId || '');",
+              "if (r.authenticationDecision === 'FAILED') pm.collectionVariables.set('lastFailedEventId', r.eventId);",
+              "pm.test('Expected FAILED', () => pm.expect(r.authenticationDecision).to.eql('FAILED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Verify Person B (FAILURE attempt 3)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/authentication/verify"
+        },
+        "description": "Choose Person B again. Repeat with same customer and branch.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "customerId",
+              "type": "text",
+              "value": "{{demoCustomerId}}"
+            },
+            {
+              "key": "branchId",
+              "type": "text",
+              "value": "{{demoBranchId}}"
+            },
+            {
+              "key": "duressDetected",
+              "type": "text",
+              "value": "false"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.collectionVariables.set('lastEventId', r.eventId || '');",
+              "if (r.authenticationDecision === 'FAILED') pm.collectionVariables.set('lastFailedEventId', r.eventId);",
+              "pm.test('Expected FAILED', () => pm.expect(r.authenticationDecision).to.eql('FAILED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 - Investigate third failed attempt (policy threshold)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/agent/investigate/{{lastFailedEventId}}"
+        },
+        "description": "With three FAILED attempts for this customer, the BR-001 policy threshold is met. Agent can request incident creation; Java rechecks policy."
+      }
+    },
+    {
+      "name": "09 - Verify Person A with duress flag (DURESS)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/authentication/verify"
+        },
+        "description": "Use Person A image and set duressDetected=true. This is a synthetic demo flag, not real duress detection.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "customerId",
+              "type": "text",
+              "value": "{{demoCustomerId}}"
+            },
+            {
+              "key": "branchId",
+              "type": "text",
+              "value": "{{demoBranchId}}"
+            },
+            {
+              "key": "duressDetected",
+              "type": "text",
+              "value": "true"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.collectionVariables.set('lastEventId', r.eventId || '');",
+              "if (r.authenticationDecision === 'DURESS') pm.collectionVariables.set('lastDuressEventId', r.eventId);",
+              "pm.test('Duress decision recorded', () => pm.expect(r.authenticationDecision).to.eql('DURESS'));",
+              "pm.test('Authentication not granted during duress', () => pm.expect(r.authenticationGranted).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 - Investigate duress event",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/agent/investigate/{{lastDuressEventId}}"
+        },
+        "description": "Expected policy eligibility for duress at BR-001; requires LLM key."
+      }
+    },
+    {
+      "name": "11 - Repeat duress investigation (idempotency)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/agent/investigate/{{lastDuressEventId}}"
+        },
+        "description": "Repeat to check that the unique event_id constraint prevents a duplicate incident."
+      }
+    },
+    {
+      "name": "12 - Get latest biometric event",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/events/{{lastEventId}}"
+        },
+        "description": "Fetch latest event metadata."
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+# Recommended runtime: Python 3.11 (DeepFace/TensorFlow wheels may lag newer Python releases)
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+deepface==0.0.93

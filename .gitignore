@@ -1,0 +1,30 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Java
+target/
+*.class
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Face images (biometric data)
+biometric-service/data/faces/*
+!biometric-service/data/faces/.gitkeep
+
+# React
+node_modules/
+dist/
+*.tsbuildinfo
+
+# IDE, OS, logs
+.idea/
+.vscode/
+*.iml
+.DS_Store
+*.log
